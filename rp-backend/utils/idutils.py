@@ -6,7 +6,8 @@ from ulid import ULID
 from fastapi import HTTPException, status
 
 from const.env import (
-    JWT_SECRET_KEY
+    JWT_SECRET_KEY,
+    SERVICE_PREFIX
 )
 from utils.time import get_datetime
 
@@ -26,6 +27,9 @@ def generate_chart_id(length: int = 10) -> str:
 
 def generate_background_id(length: int = 11) -> str:
     return _generate_id(length)
+
+def generate_replay_id(length: int = 14) -> str:
+    return f"{SERVICE_PREFIX}-replay-{_generate_id(length)}"
 
 def generate_comment_id(length: int = 15) -> str:
     return _generate_id(length)
