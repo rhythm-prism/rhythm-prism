@@ -216,3 +216,5 @@ alembic*
 *test.py
 #.claude
 logs
+s3_report.txt
+s3_checker.py
