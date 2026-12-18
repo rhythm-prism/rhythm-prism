@@ -22,6 +22,7 @@ from schemas.responses import (
     ChartDetailInfoResponse,
     ChartSimpleInfoResponse, 
     ChartSimpleInfoListResponse,
+    ChartRankingRecordResponse,
     ChartEventSimpleInfoResponse,
     ChartTagResponse,
     UserDataSimpleInfoResponse
@@ -36,6 +37,7 @@ from db.models import (
     ChartTag as ChartTagDB,
     ChartLike as ChartLikeDB
 )
+from utils.leaderboard import get_chart_top_replays
 
 
 
@@ -110,6 +112,12 @@ async def get_chart(
             and current_user.permission < UserPermission.MODERATOR
         ):
             raise RPException.ChartNotFound()
+
+    top_replays = (
+        await get_chart_top_replays(session, chart_id, 10)
+        if chart.publish_status == ChartPublishStatus.PUBLIC
+        else []
+    )
     
     return ChartDetailInfoResponse(
         id = chart.id,
@@ -175,6 +183,16 @@ async def get_chart(
         publishStatus = chart.publish_status,
         
         isLiked = None if user_id is None else is_liked,
+        ranking = [
+            ChartRankingRecordResponse(
+                rank=rank,
+                player=replay.author,
+                score=replay.score,
+                accuracyScore=replay.accuracy_score,
+                createdAt=replay.created_at,
+            )
+            for rank, replay in top_replays
+        ],
     )
     
     

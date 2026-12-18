@@ -55,10 +55,19 @@ export interface UserSimpleInfo {
   iconUrl: string;
 }
 
+export interface ChartRankingRecord {
+  rank: number;
+  player: string;
+  score: number;
+  accuracyScore: number;
+  createdAt: number;
+}
+
 /** Response of `GET /api/chart` (ChartDetailInfoResponse). */
 export interface ChartDetailInfo extends ChartSimpleInfo {
   /** Whether the current user likes this chart; null when logged out. */
   isLiked: boolean | null;
+  ranking: ChartRankingRecord[];
   authorUser: UserSimpleInfo;
   description?: string | null;
   updatedAt: number;

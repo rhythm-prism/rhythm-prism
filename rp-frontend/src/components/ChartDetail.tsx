@@ -393,7 +393,7 @@ function ChartDetailContent({ chartId, onBack, onEdit, onSelectUser }: Props) {
         </div>
       </div>
 
-      {!isPrivate && <ChartRanking chartId={detail.id} />}
+      {!isPrivate && <ChartRanking records={detail.ranking} />}
       {moderationOpen && (
         <ChartModerationDialog
           chart={detail}

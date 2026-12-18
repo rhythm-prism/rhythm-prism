@@ -1,5 +1,4 @@
 import sqlalchemy as sql
-from sqlalchemy.orm import aliased
 
 from db.models import ReplayItem as ReplayItemDB
 
@@ -7,7 +6,12 @@ from db.models import ReplayItem as ReplayItemDB
 async def get_chart_top_replays(session, chart_id: str, limit: int):
     ranked_stmt = (
         sql.select(
-            ReplayItemDB,
+            ReplayItemDB.id.label("id"),
+            ReplayItemDB.author.label("author"),
+            ReplayItemDB.subtitle.label("subtitle"),
+            ReplayItemDB.score.label("score"),
+            ReplayItemDB.accuracy_score.label("accuracy_score"),
+            ReplayItemDB.created_at.label("created_at"),
             sql.func.row_number()
             .over(
                 partition_by=ReplayItemDB.author_user_id,
@@ -27,18 +31,24 @@ async def get_chart_top_replays(session, chart_id: str, limit: int):
         )
         .subquery()
     )
-    best_replay = aliased(ReplayItemDB, ranked_stmt)
     stmt = (
-        sql.select(best_replay)
+        sql.select(
+            ranked_stmt.c.id,
+            ranked_stmt.c.author,
+            ranked_stmt.c.subtitle,
+            ranked_stmt.c.score,
+            ranked_stmt.c.accuracy_score,
+            ranked_stmt.c.created_at,
+        )
         .where(ranked_stmt.c.row_num == 1)
         .order_by(
-            best_replay.accuracy_score.desc(),
-            best_replay.created_at.asc(),
-            best_replay.id.asc(),
+            ranked_stmt.c.accuracy_score.desc(),
+            ranked_stmt.c.created_at.asc(),
+            ranked_stmt.c.id.asc(),
         )
         .limit(limit)
     )
-    replays = (await session.execute(stmt)).scalars().all()
+    replays = (await session.execute(stmt)).all()
 
     ranked_replays = []
     rank = 0

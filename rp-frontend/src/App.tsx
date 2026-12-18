@@ -40,7 +40,7 @@ import SonolusLinkModal from "./components/SonolusLinkModal";
 import Footer from "./components/Footer";
 import AuthProvider from "./auth/AuthProvider";
 import { useAuth } from "./auth/context";
-import { isMockApiEnabled, MOCK_MODE_KEY } from "./lib/mockApi";
+import { isMockApiEnabled, MOCK_CHART_ID, MOCK_MODE_KEY } from "./lib/mockApi";
 
 // Stable reference so the "latest charts" list on the home screen fetches once per mount.
 const LATEST_PARAMS: ChartSearchParams = {
@@ -224,8 +224,17 @@ function MockModeControls() {
 
   function toggle() {
     const next = !enabled;
-    window.localStorage.setItem(MOCK_MODE_KEY, next ? "1" : "0");
-    window.location.href = next ? "/chart/mock-chart-001" : "/";
+    if (next) {
+      if (!MOCK_CHART_ID) {
+        window.alert("モックデータがありません。testdata/frontend-mock/rp-frontend-data.json を配置してください。");
+        return;
+      }
+      window.localStorage.setItem(MOCK_MODE_KEY, "1");
+      window.location.href = `/chart/${encodeURIComponent(MOCK_CHART_ID)}`;
+      return;
+    }
+    window.localStorage.setItem(MOCK_MODE_KEY, "0");
+    window.location.href = "/";
   }
 
   return (

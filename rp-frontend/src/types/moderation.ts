@@ -1,14 +1,6 @@
 export type ChartModerationAction = "warning" | "set_r18" | "private" | "delete";
 export type NotificationStatus = "pending" | "sent" | "failed";
 
-export interface ChartRankingRecord {
-  rank: number;
-  player: string;
-  score: number;
-  accuracyScore: number;
-  createdAt: number;
-}
-
 export interface ChartModerationCase {
   id: string;
   chartId: string;

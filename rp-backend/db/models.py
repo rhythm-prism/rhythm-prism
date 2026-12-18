@@ -1,4 +1,4 @@
-from sqlalchemy import ForeignKey
+from sqlalchemy import ForeignKey, Index, and_
 from sqlalchemy.schema import Column
 from sqlalchemy.types import Integer, BIGINT, String, Text, Boolean
 from sqlalchemy.orm import Mapped, DeclarativeBase, relationship
@@ -171,6 +171,7 @@ class Chart(Base):
     likes: Mapped[list["ChartLike"]] = relationship("ChartLike", back_populates="chart")
     community_comments: Mapped[list["CommunityComment"]] = relationship("CommunityComment", back_populates="chart")
     charter_auth_requests: Mapped[list["CharterAuthRequest"]] = relationship("CharterAuthRequest", back_populates="chart")
+    replay_items: Mapped[list["ReplayItem"]] = relationship("ReplayItem", back_populates="chart")
 
 
 class ChartTagMaster(Base):
@@ -315,31 +316,48 @@ class PlaylistItemLevel(Base):
 
 class ReplayItem(Base):
     __tablename__ = "replay_item"
+
     id: Mapped[str] = Column(String, primary_key=True)
     version: Mapped[int] = Column(Integer)
     title: Mapped[str] = Column(String)
-    subtitle: Mapped[str] = Column(String)
+    subtitle: Mapped[Optional[str]] = Column(String, nullable=True)
     author: Mapped[str] = Column(String)
     author_user_id: Mapped[str] = Column(String, ForeignKey("users.id"))
     description: Mapped[str] = Column(Text)
     chart_id: Mapped[str] = Column(String, ForeignKey("chart.id"))
-    data_url: Mapped[str] = Column(String)
+    data_url: Mapped[Optional[str]] = Column(String, nullable=True)
     data_hash: Mapped[str] = Column(String)
-    configuration_url: Mapped[str] = Column(String)
+    configuration_url: Mapped[Optional[str]] = Column(String, nullable=True)
     configuration_hash: Mapped[str] = Column(String)
-    grade: Mapped[str] = Column(String)
-    score: Mapped[int] = Column(Integer)
-    accuracy_score: Mapped[int] = Column(Integer)
-    combo: Mapped[int] = Column(Integer)
-    perfect_count: Mapped[int] = Column(Integer)
-    great_count: Mapped[int] = Column(Integer)
-    good_count: Mapped[int] = Column(Integer)
-    miss_count: Mapped[int] = Column(Integer)
+    grade: Mapped[Optional[str]] = Column(String, nullable=True)
+    score: Mapped[Optional[int]] = Column(Integer, nullable=True)
+    accuracy_score: Mapped[Optional[int]] = Column(Integer, nullable=True)
+    combo: Mapped[Optional[int]] = Column(Integer, nullable=True)
+    perfect_count: Mapped[Optional[int]] = Column(Integer, nullable=True)
+    great_count: Mapped[Optional[int]] = Column(Integer, nullable=True)
+    good_count: Mapped[Optional[int]] = Column(Integer, nullable=True)
+    miss_count: Mapped[Optional[int]] = Column(Integer, nullable=True)
     created_at: Mapped[int] = Column(BIGINT, default=get_timestamp)
     updated_at: Mapped[int] = Column(BIGINT, default=get_timestamp, onupdate=get_timestamp)
 
+    __table_args__ = (
+        Index(
+            "ix_replay_item_chart_author_rank",
+            chart_id,
+            author_user_id,
+            accuracy_score.desc(),
+            created_at.asc(),
+            id.asc(),
+            postgresql_where=and_(
+                data_url.is_not(None),
+                score.is_not(None),
+                accuracy_score.is_not(None),
+            ),
+        ),
+    )
+
     tags: Mapped[list["ReplayItemTag"]] = relationship("ReplayItemTag", back_populates="replay_item")
-    chart: Mapped["Chart"] = relationship("Chart")
+    chart: Mapped["Chart"] = relationship("Chart", back_populates="replay_items")
 
 
 class ReplayItemTag(TagBase):

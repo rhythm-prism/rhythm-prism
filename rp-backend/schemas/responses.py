@@ -94,6 +94,14 @@ class ChartSimpleInfoResponse(BaseModel):
     tags:               List[ChartTagResponse]
 
 
+class ChartRankingRecordResponse(BaseModel):
+    rank: int
+    player: str
+    score: int
+    accuracy_score: int = Field(..., alias="accuracyScore")
+    created_at: int = Field(..., alias="createdAt")
+
+
 class ChartDetailInfoResponse(ChartSimpleInfoResponse):
     """
     譜面の詳細情報
@@ -112,7 +120,7 @@ class ChartDetailInfoResponse(ChartSimpleInfoResponse):
     
     # ログイン時、いいねをしているかどうかを返却する
     is_liked:           Optional[bool] = Field(None, alias="isLiked")
-    
+    ranking:            List[ChartRankingRecordResponse] = Field(default_factory=list)
 
 class ChartSimpleInfoListResponse(BaseModel):
     """
@@ -202,18 +210,6 @@ class ServerInfoResponse(BaseModel):
     """
     
     chart: ServerInfoChartResponse
-
-
-class ChartRankingRecordResponse(BaseModel):
-    rank: int
-    player: str
-    score: int
-    accuracy_score: int = Field(..., alias="accuracyScore")
-    created_at: int = Field(..., alias="createdAt")
-
-
-class ChartRankingListResponse(BaseModel):
-    records: List[ChartRankingRecordResponse]
 
 
 class ChartModerationCaseResponse(BaseModel):
