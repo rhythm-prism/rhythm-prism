@@ -1,7 +1,7 @@
 from router.sonolus.index import sonolus
 
 import sqlalchemy as sql
-from sqlalchemy.orm import joinedload, selectinload
+from sqlalchemy.orm import joinedload
 from sonolus_models import (
     ServerItemCommunityCommentList
 )
@@ -11,6 +11,8 @@ from db.models import (
     CommunityComment as CommunityCommentDB
 )
 from utils.sonolus.community import to_community_comment
+from utils.chart_access import require_chart_access
+from utils.idutils import decode_sonolus_session_id
 
 
 
@@ -22,6 +24,12 @@ async def level_community_comments(ctx, chart_id: str, req: dict):
     offset = 10 * page
     
     async with create_session_context() as session:
+        user_id = (
+            decode_sonolus_session_id(ctx.user_session)
+            if ctx.user_session is not None
+            else None
+        )
+        await require_chart_access(session, chart_id, user_id)
         
         stmt = sql\
                 .select(sql.func.count())\

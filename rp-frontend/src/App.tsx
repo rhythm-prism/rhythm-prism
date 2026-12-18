@@ -31,6 +31,7 @@ import EditProfile from "./components/EditProfile";
 import UserProfile from "./components/UserProfile";
 import SettingsLayout from "./components/SettingsLayout";
 import ModerationUsers from "./components/ModerationUsers";
+import ModerationHistory from "./components/ModerationHistory";
 import CreateChartTag from "./components/CreateChartTag";
 import ServerInfo from "./components/ServerInfo";
 import Terms from "./components/Terms";
@@ -39,6 +40,7 @@ import SonolusLinkModal from "./components/SonolusLinkModal";
 import Footer from "./components/Footer";
 import AuthProvider from "./auth/AuthProvider";
 import { useAuth } from "./auth/context";
+import { isMockApiEnabled, MOCK_MODE_KEY } from "./lib/mockApi";
 
 // Stable reference so the "latest charts" list on the home screen fetches once per mount.
 const LATEST_PARAMS: ChartSearchParams = {
@@ -214,6 +216,27 @@ function ModerationUserEditPage({ onSaved }: { onSaved: () => void }) {
   const navigate = useNavigate();
   if (!userId) return <Navigate to="/moderation/users" replace />;
   return <EditProfile userId={userId} onBack={() => navigate(-1)} onSaved={onSaved} />;
+}
+
+function MockModeControls() {
+  const enabled = isMockApiEnabled();
+  if (!import.meta.env.DEV) return null;
+
+  function toggle() {
+    const next = !enabled;
+    window.localStorage.setItem(MOCK_MODE_KEY, next ? "1" : "0");
+    window.location.href = next ? "/chart/mock-chart-001" : "/";
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={toggle}
+      className="fixed bottom-4 right-4 z-[60] rounded-full border border-amber-300/40 bg-surface px-4 py-2 text-xs font-semibold text-amber-200 shadow-xl"
+    >
+      {enabled ? "モック終了" : "モックデータで試す"}
+    </button>
+  );
 }
 
 function EditAnnouncementPage({
@@ -484,6 +507,14 @@ function AppShell() {
                 </RequireModerator>
               }
             />
+            <Route
+              path="/moderation/violations"
+              element={
+                <RequireModerator>
+                  <ModerationHistory onBack={() => navigate(-1)} />
+                </RequireModerator>
+              }
+            />
           </Route>
 
           <Route path="/terms" element={<Terms />} />
@@ -493,6 +524,7 @@ function AppShell() {
       </main>
 
       <Footer />
+      <MockModeControls />
 
       {loginOpen && <LoginModal onClose={() => setLoginOpen(false)} />}
       {user && !user.sonolusId && <SonolusLinkModal />}

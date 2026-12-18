@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Response
 from utils.dependencies import get_current_user_id
 from utils.exceptions import RPException
 from const.user import UserPermission
-from const.chart import ChartFilePublishStatus
+from const.chart import ChartFilePublishStatus, ChartPublishStatus
 from db.session import create_session
 from db.models import (
     User as UserDB, 
@@ -40,6 +40,16 @@ async def chart_download(
     chart = await session.get(ChartDB, chart_id)
     
     if not chart:
+        raise RPException.ChartNotFound()
+
+    if (
+        chart.is_deleted
+        or (
+            chart.publish_status != ChartPublishStatus.PUBLIC
+            and chart.author_user_id != user.id
+            and user.permission < UserPermission.MODERATOR
+        )
+    ):
         raise RPException.ChartNotFound()
     
     if (

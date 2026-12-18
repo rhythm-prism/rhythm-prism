@@ -13,6 +13,7 @@ from db.models import (
 )
 from utils.exceptions import RPException
 from utils.idutils import generate_comment_id, decode_sonolus_session_id
+from utils.chart_access import require_chart_access
 
 
 
@@ -31,6 +32,9 @@ async def level_community_actions(ctx, chart_id: str, req):
     async with create_session_context() as session:
         
         author_user = await session.get(UserDB, author_user_id)
+        if author_user is None:
+            raise RPException.UserNotFound()
+        await require_chart_access(session, chart_id, author_user_id)
         
         comment = CommunityCommentDB(
             id = generate_comment_id(),

@@ -45,6 +45,15 @@ async def post_chart_like(
         raise RPException.UserNotFound()
     elif user.permission < UserPermission.NORMAL:
         raise RPException.NoPermission()
+
+    chart = await session.get(ChartDB, chart_id)
+    if chart is None or chart.is_deleted:
+        raise RPException.ChartNotFound()
+    if (
+        chart.publish_status != ChartPublishStatus.PUBLIC
+        and chart.author_user_id != user_id
+    ):
+        raise RPException.ChartNotFound()
     
     # 既にいいねされてるか判定
     stmt = sql.select(
@@ -60,13 +69,6 @@ async def post_chart_like(
         return
     
     # 譜面を取得
-    chart = await session.get(ChartDB, chart_id)
-    
-    if chart is None:
-        raise RPException.ChartNotFound()
-    elif chart.is_deleted:
-        raise RPException.NoPermission()
-    
     # いいねを追加
     chart.likes_count += 1
     like = ChartLikeDB(
@@ -114,6 +116,11 @@ async def delete_chart_like(
     if chart is None:
         raise RPException.ChartNotFound()
     elif chart.is_deleted:
+        raise RPException.NoPermission()
+    elif (
+        chart.publish_status != ChartPublishStatus.PUBLIC
+        and chart.author_user_id != user_id
+    ):
         raise RPException.NoPermission()
     
     # いいねを削除

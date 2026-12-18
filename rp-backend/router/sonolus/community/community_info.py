@@ -12,6 +12,8 @@ from db.models import (
 )
 from const.sonolus.serverform import RPSonolusServerForm
 from utils.sonolus.community import to_community_comment
+from utils.chart_access import require_chart_access
+from utils.idutils import decode_sonolus_session_id
 
 
 
@@ -25,6 +27,12 @@ async def level_community_info(ctx, chart_id: str):
         )
 
     async with create_session_context() as session:
+        user_id = (
+            decode_sonolus_session_id(ctx.user_session)
+            if ctx.user_session is not None
+            else None
+        )
+        await require_chart_access(session, chart_id, user_id)
         stmt = sql\
                 .select(CommunityCommentDB)\
                 .where(CommunityCommentDB.chart_id == chart_id)\

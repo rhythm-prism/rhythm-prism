@@ -468,7 +468,11 @@ function ReviewPanel({ request, onDone }: { request: CharterAuthRequestInfo; onD
                 type="button"
                 onClick={() => void decide(confirmation)}
                 disabled={submitting}
-                className="rounded-xl border border-red-500/50 px-5 py-2.5 text-sm font-semibold text-red-300 transition-colors hover:bg-red-500/10 disabled:cursor-not-allowed disabled:opacity-50"
+                className={`rounded-xl border px-5 py-2.5 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                  approving
+                    ? "border-emerald-400/50 text-emerald-400 hover:bg-emerald-400/10"
+                    : "border-red-500/50 text-red-300 hover:bg-red-500/10"
+                }`}
               >
                 {submitting ? "送信中…" : approving ? "承認を確定" : "却下を確定"}
               </button>

@@ -202,3 +202,35 @@ class ServerInfoResponse(BaseModel):
     """
     
     chart: ServerInfoChartResponse
+
+
+class ChartRankingRecordResponse(BaseModel):
+    rank: int
+    player: str
+    score: int
+    accuracy_score: int = Field(..., alias="accuracyScore")
+    created_at: int = Field(..., alias="createdAt")
+
+
+class ChartRankingListResponse(BaseModel):
+    records: List[ChartRankingRecordResponse]
+
+
+class ChartModerationCaseResponse(BaseModel):
+    id: str
+    chart_id: str = Field(..., alias="chartId")
+    chart_title: str = Field(..., alias="chartTitle")
+    offender_user_id: str = Field(..., alias="offenderUserId")
+    offender_name: str = Field(..., alias="offenderName")
+    operator_user_id: str = Field(..., alias="operatorUserId")
+    operator_name: str = Field(..., alias="operatorName")
+    article_clauses: List[str] = Field(..., alias="articleClauses")
+    action: str
+    created_at: int = Field(..., alias="createdAt")
+    dm_status: str = Field(..., alias="dmStatus")
+    channel_status: str = Field(..., alias="channelStatus")
+
+
+class ChartModerationCaseListResponse(BaseModel):
+    cases: List[ChartModerationCaseResponse]
+    next_offset: Optional[int] = Field(None, alias="nextOffset")

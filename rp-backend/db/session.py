@@ -2,7 +2,7 @@ import os
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, AsyncSession
-from db.models import Base
+from db.models import Base, ChartModerationCase
 from typing import AsyncGenerator
 from contextlib import asynccontextmanager
 
@@ -30,6 +30,10 @@ SessionMaker = async_sessionmaker(engine, autocommit=False, autoflush=False, exp
 async def init_db_model():
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)   
+
+async def init_moderation_model():
+    async with engine.begin() as conn:
+        await conn.run_sync(ChartModerationCase.__table__.create, checkfirst=True)
 
 # セッションを作成
 async def create_session() -> AsyncGenerator[AsyncSession, None]:

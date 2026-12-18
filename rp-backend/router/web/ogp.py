@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends
 from fastapi.responses import HTMLResponse, Response
 
 from const.env import HOST_URL, SERVICE_NAME
-from const.chart import MusicGenre
+from const.chart import ChartPublishStatus, MusicGenre
 from db.session import create_session
 from db.models import Chart as ChartDB, ChartTag as ChartTagDB
 
@@ -93,6 +93,15 @@ async def ogp_chart(
     chart = (await session.execute(stmt)).scalar()
 
     if chart is None:
+        return render_ogp_page(
+            title = "RhythmPrism",
+            description = "指定された譜面が見つかりませんでした",
+            image_url = TOP_IMAGE_URL,
+            page_url = f"{HOST_URL}/chart/{chart_id}",
+            site_name = SERVICE_NAME
+        )
+
+    if chart.publish_status != ChartPublishStatus.PUBLIC:
         return render_ogp_page(
             title = "RhythmPrism",
             description = "指定された譜面が見つかりませんでした",

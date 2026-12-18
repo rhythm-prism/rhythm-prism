@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import type { ChartDetailInfo } from "../types/chart";
+import ChartRanking from "./ChartRanking";
+import ChartModerationDialog from "./ChartModerationDialog";
 import { fetchChartDetail, getChartDownloadUrl, setChartLike } from "../lib/api";
 import {
   CHART_CONVERSION_COMPLETE,
@@ -68,6 +70,8 @@ function ChartDetailContent({ chartId, onBack, onEdit, onSelectUser }: Props) {
   const [data, setData] = useState<Loaded | null>(null);
   const [liking, setLiking] = useState(false);
   const [likeError, setLikeError] = useState<string | null>(null);
+  const [moderationOpen, setModerationOpen] = useState(false);
+  const [moderationReload, setModerationReload] = useState(0);
 
   useEffect(() => {
     // Pause conversion polling during a mutation so an older response cannot
@@ -105,7 +109,7 @@ function ChartDetailContent({ chartId, onBack, onEdit, onSelectUser }: Props) {
       ctrl.abort();
       if (timer) clearTimeout(timer);
     };
-  }, [chartId, liking]);
+  }, [chartId, liking, moderationReload]);
 
   const fresh = data !== null && data.id === chartId;
   const loading = !fresh;
@@ -209,6 +213,15 @@ function ChartDetailContent({ chartId, onBack, onEdit, onSelectUser }: Props) {
               className="rounded-xl bg-accent px-5 py-2.5 text-sm font-semibold text-white shadow-lg shadow-accent/25 transition-opacity hover:opacity-90"
             >
               ✎ 譜面を編集
+            </button>
+          )}
+          {isModerator && (
+            <button
+              type="button"
+              onClick={() => setModerationOpen(true)}
+              className="rounded-xl border border-red-400/50 bg-red-500/10 px-5 py-2.5 text-sm font-semibold text-red-300 transition-colors hover:bg-red-500/20"
+            >
+              違反譜面の処罰
             </button>
           )}
         </div>
@@ -380,6 +393,18 @@ function ChartDetailContent({ chartId, onBack, onEdit, onSelectUser }: Props) {
         </div>
       </div>
 
+      {!isPrivate && <ChartRanking chartId={detail.id} />}
+      {moderationOpen && (
+        <ChartModerationDialog
+          chart={detail}
+          canDelete={(user?.permission ?? 0) >= PERMISSION.ADMINISTRATOR}
+          onClose={() => setModerationOpen(false)}
+          onDone={() => {
+            setModerationOpen(false);
+            setModerationReload((value) => value + 1);
+          }}
+        />
+      )}
     </div>
   );
 }

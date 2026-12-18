@@ -17,6 +17,7 @@ from const.env import (
 from utils.dependencies import get_current_user_id, get_current_user_id_optional
 from utils.exceptions import RPException
 from const.chart import MusicGenre, R18Status, CollaboStatus, ChartPublishStatus, ChartDifficulty, ChartFilePublishStatus
+from const.user import UserPermission
 from schemas.responses import (
     ChartDetailInfoResponse,
     ChartSimpleInfoResponse, 
@@ -101,6 +102,14 @@ async def get_chart(
     # もし譜面が取得できなかった場合はNotFound
     if chart is None:
         raise RPException.ChartNotFound()
+
+    if chart.publish_status != ChartPublishStatus.PUBLIC:
+        current_user = await session.get(UserDB, user_id) if user_id is not None else None
+        if current_user is None or (
+            chart.author_user_id != user_id
+            and current_user.permission < UserPermission.MODERATOR
+        ):
+            raise RPException.ChartNotFound()
     
     return ChartDetailInfoResponse(
         id = chart.id,

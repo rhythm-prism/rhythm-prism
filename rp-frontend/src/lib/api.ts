@@ -13,6 +13,7 @@ import type { AnnounceEditData, AnnounceInfo, AnnouncePostData } from "../types/
 import type { CharterAuthListResponse, CharterAuthRequestInfo } from "../types/charterAuth";
 import type { ServerInfo } from "../types/serverInfo";
 import { authFetch } from "./http";
+import { getMockChartDetail, isMockApiEnabled } from "./mockApi";
 
 /** Extracts a backend error `detail` message, falling back to the status. */
 async function errorDetail(res: Response): Promise<string> {
@@ -271,6 +272,10 @@ export async function fetchChartDetail(
   chartId: string,
   signal?: AbortSignal,
 ): Promise<ChartDetailInfo> {
+  if (isMockApiEnabled()) {
+    if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+    return getMockChartDetail(chartId);
+  }
   const res = await authFetch(`/api/chart?chart_id=${encodeURIComponent(chartId)}`, {
     signal,
     headers: { Accept: "application/json" },

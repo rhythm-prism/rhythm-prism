@@ -215,6 +215,25 @@ class ChartLike(Base):
     user: Mapped["User"] = relationship("User", back_populates="chart_likes")
 
 
+class ChartModerationCase(Base):
+    __tablename__ = "chart_moderation_case"
+
+    id: Mapped[str] = Column(String, primary_key=True)
+    chart_id: Mapped[str] = Column(String, ForeignKey("chart.id"), index=True)
+    chart_title: Mapped[str] = Column(String)
+    offender_user_id: Mapped[str] = Column(String, ForeignKey("users.id"))
+    offender_name: Mapped[str] = Column(String)
+    operator_user_id: Mapped[str] = Column(String, ForeignKey("users.id"))
+    operator_name: Mapped[str] = Column(String)
+    article_clauses: Mapped[str] = Column(Text)
+    action: Mapped[str] = Column(String)
+    dm_status: Mapped[str] = Column(String, default="pending")
+    channel_status: Mapped[str] = Column(String, default="pending")
+    dm_error: Mapped[Optional[str]] = Column(Text, nullable=True)
+    channel_error: Mapped[Optional[str]] = Column(Text, nullable=True)
+    created_at: Mapped[int] = Column(BIGINT, default=get_timestamp)
+
+
 class CommunityComment(Base):
     __tablename__ = "community_comment"
     id: Mapped[str] = Column(String, primary_key=True)

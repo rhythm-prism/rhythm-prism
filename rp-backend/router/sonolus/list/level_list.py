@@ -31,7 +31,10 @@ async def get_level_list(ctx, req: dict):
     count_stmt = sql\
                     .select(sql.func.count())\
                     .select_from(ChartDB)\
-                    .where(ChartDB.is_deleted.is_(False))
+                    .where(
+                        ChartDB.is_deleted.is_(False),
+                        ChartDB.publish_status == ChartPublishStatus.PUBLIC,
+                    )
 
     #
     base_stmt = get_level_stmt_base()\

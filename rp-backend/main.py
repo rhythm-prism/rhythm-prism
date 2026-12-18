@@ -10,6 +10,7 @@ from contextlib import asynccontextmanager
 from assets.sonolus_item_resource import setup_item_resource
 from const.env import USE_UVICORN
 from utils.time import JST, get_datetime
+from db.session import init_moderation_model
 
 from router.index import router as index_router
 
@@ -41,6 +42,7 @@ if not logger.handlers:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     #await init_db_model()
+    await init_moderation_model()
 
     if USE_UVICORN == "1":
         await setup_item_resource()

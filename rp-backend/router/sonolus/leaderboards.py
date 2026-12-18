@@ -8,14 +8,16 @@ from sonolus_models import (
     ReplayItem
 )
 import sqlalchemy as sql
-from sqlalchemy.orm import aliased, selectinload
 
 from db.session import create_session_context
 from db.models import (
-    ReplayItem as ReplayItemDB
+    ReplayItem as ReplayItemDB,
+    Chart as ChartDB,
 )
 from utils.exceptions import RPException
 from utils.sonolus.replay import to_replay_item, get_replay_stmt_base
+from const.chart import ChartPublishStatus
+from utils.leaderboard import get_chart_top_replays
 
 
 
@@ -25,33 +27,16 @@ async def leaderboard_detail(ctx: SonolusContext, item_name: str, leaderboard_na
     top_records = []
     
     async with create_session_context() as session:
-    
-        rank_stmt = sql.select(
-            ReplayItemDB,
-            sql.func.row_number().over(
-                partition_by=ReplayItemDB.author_user_id,
-                order_by=(ReplayItemDB.accuracy_score.desc(), ReplayItemDB.created_at.asc())
-            ).label("row_num")
-        )\
-        .where(ReplayItemDB.chart_id == item_name)\
-        .subquery()
-        
-        best_stmt = aliased(ReplayItemDB, rank_stmt)
-        
-        stmt = sql.select(best_stmt)\
-                  .where(rank_stmt.c.row_num == 1)\
-                  .order_by(best_stmt.accuracy_score.desc(), best_stmt.created_at.asc())\
-                  .limit(5)
-        
-        top_replay = (await session.execute(stmt)).scalars().all()
-        
-        rank = 1
-        prev_val = None
-        for pos, replay in enumerate(top_replay, 1):
-            
-            if prev_val != replay.score:
-                rank = pos
-            
+        chart = await session.get(ChartDB, item_name)
+        if (
+            chart is None
+            or chart.is_deleted
+            or chart.publish_status != ChartPublishStatus.PUBLIC
+        ):
+            raise RPException.ChartNotFound()
+
+        top_replay = await get_chart_top_replays(session, item_name, 5)
+        for rank, replay in top_replay:
             top_records.append(
                 ServerItemLeaderboardRecord(
                     name=replay.id,
@@ -61,9 +46,6 @@ async def leaderboard_detail(ctx: SonolusContext, item_name: str, leaderboard_na
                     value=replay.subtitle
                 )
             )
-            
-            prev_val = replay.score
-        
 
     return ServerItemLeaderboardDetails(
         topRecords=top_records
@@ -75,7 +57,15 @@ async def leaderboard_record_detail(ctx: SonolusContext, item_name: str, leaderb
     async with create_session_context() as session:
         
         stmt = get_replay_stmt_base()\
-                .where(ReplayItemDB.id == record_name)
+                .where(
+                    ReplayItemDB.id == record_name,
+                    ReplayItemDB.chart.has(
+                        sql.and_(
+                            ChartDB.is_deleted.is_(False),
+                            ChartDB.publish_status == ChartPublishStatus.PUBLIC,
+                        )
+                    ),
+                )
         
         replay = (await session.execute(stmt)).scalar()
         

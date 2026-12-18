@@ -22,7 +22,8 @@ from const.chart import (
     MAX_REPLAY_FILE_SIZE,
     MAX_REPLAY_CONFIGURATION_COMPRESSED_FILE_SIZE,
     MAX_REPLAY_CONFIGURATION_FILE_SIZE,
-    GRADE_DISP
+    GRADE_DISP,
+    ChartPublishStatus,
 )
 from const.version import SonolusItemVersion
 from const.user import UserPermission
@@ -34,6 +35,7 @@ from schemas.storage import UploadData
 from db.session import create_session_context
 from db.models import (
     User as UserDB,
+    Chart as ChartDB,
     ReplayItem as ReplayItemDB
 )
 
@@ -76,6 +78,17 @@ async def result_submit(ctx, body):
         elif user.permission < UserPermission.NORMAL:
             raise RPException.UserBanned()
         
+        chart = await session.get(ChartDB, replay.level.name)
+        if (
+            chart is None
+            or chart.is_deleted
+            or (
+                chart.publish_status != ChartPublishStatus.PUBLIC
+                and chart.author_user_id != user_id
+            )
+        ):
+            raise RPException.ChartNotFound()
+
         replay_id = generate_replay_id()
 
         replay_item = ReplayItemDB(
@@ -178,6 +191,19 @@ async def upload_result(ctx, upload_key: str, files: list[UploadFile]):
                 content={"message": "リプレイ情報がサーバー上に登録されていないため、リプレイをアップロードできませんでした。"},
                 status_code=status.HTTP_404_NOT_FOUND
             )
+
+        if replay_item.author_user_id != user_id:
+            raise RPException.NoPermission()
+        chart = await session.get(ChartDB, replay_item.chart_id)
+        if (
+            chart is None
+            or chart.is_deleted
+            or (
+                chart.publish_status != ChartPublishStatus.PUBLIC
+                and chart.author_user_id != user_id
+            )
+        ):
+            raise RPException.ChartNotFound()
         
         # ハッシュがsubmit時と変わっていないかチェック
         if (

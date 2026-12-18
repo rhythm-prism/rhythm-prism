@@ -1,5 +1,6 @@
+import re
 from pydantic import BaseModel, field_validator, model_validator, Field
-from typing import Optional, List
+from typing import Optional, List, Literal
 from sonolus_models import SonolusIcon
 
 from const.chart import MusicGenre, ChartPublishStatus, ChartFilePublishStatus, R18Status, ChartDifficulty
@@ -160,6 +161,38 @@ class ChartEditRequest(BaseModel):
         ):
             raise RPException.ValidationError(detail="予約投稿をする場合は、投稿日時を指定する必要があります。")
         return self
+
+
+class ChartModerationCreateRequest(BaseModel):
+    chart_id: str = Field(..., alias="chartId", min_length=1, max_length=100)
+    article_clauses: List[str] = Field(
+        ...,
+        alias="articleClauses",
+        min_length=1,
+        max_length=8,
+    )
+    action: Literal["warning", "set_r18", "private", "delete"]
+
+    @field_validator("article_clauses")
+    @classmethod
+    def validate_article_clauses(cls, value: List[str]) -> List[str]:
+        clause_counts = {
+            1: 2, 2: 3, 3: 3, 4: 8, 5: 4, 6: 6, 7: 1, 8: 1, 9: 2,
+            10: 2, 11: 4, 12: 1, 13: 2, 14: 7, 15: 1, 16: 2, 17: 1,
+        }
+        if len(set(value)) != len(value):
+            raise RPException.ValidationError(detail="同じ規約条項を重複して指定できません。")
+        for clause in value:
+            if len(clause) > 20:
+                raise RPException.ValidationError(detail="規約条項の指定が正しくありません。")
+            match = re.fullmatch(r"第([1-9]\d*)条([1-9]\d*)項", clause)
+            if (
+                match is None
+                or int(match.group(1)) not in clause_counts
+                or int(match.group(2)) > clause_counts[int(match.group(1))]
+            ):
+                raise RPException.ValidationError(detail="規約条項の指定が正しくありません。")
+        return value
 
 
 class ChartTagCreateRequest(BaseModel):

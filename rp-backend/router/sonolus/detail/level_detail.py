@@ -8,6 +8,7 @@ from sonolus_models import (
 )
 
 from db.session import create_session_context
+from const.chart import ChartPublishStatus
 from db.models import (
     Chart as ChartDB,
     ChartLike as ChartLikeDB,
@@ -23,18 +24,32 @@ from const.sonolus.serverform import RPSonolusServerForm
 async def level_detail(ctx, name: str):
     
     actions = []
+    user_id = (
+        decode_sonolus_session_id(ctx.user_session)
+        if ctx.user_session is not None
+        else None
+    )
     
     async with create_session_context() as session:
         
         stmt = get_level_stmt_base()\
                   .where(ChartDB.id == name)
-                  
+        if user_id is None:
+            stmt = stmt.where(ChartDB.publish_status == ChartPublishStatus.PUBLIC)
+        else:
+            stmt = stmt.where(
+                sql.or_(
+                    ChartDB.publish_status == ChartPublishStatus.PUBLIC,
+                    ChartDB.author_user_id == user_id,
+                )
+            )
+
         chart = (await session.execute(stmt)).scalar()
+        if chart is None:
+            raise RPException.ChartNotFound()
         level_item = to_level_item(chart)
         
-        if ctx.user_session is not None:
-            user_id = decode_sonolus_session_id(ctx.user_session)
-            
+        if user_id is not None:
             stmt = sql.select(
                 sql.exists()
                     .select_from(ChartLikeDB)
@@ -79,7 +94,14 @@ async def level_actions(ctx, name: str, action_request: dict):
     async with create_session_context() as session:
         
         chart = await session.get(ChartDB, name)
-        if chart is None:
+        if (
+            chart is None
+            or chart.is_deleted
+            or (
+                chart.publish_status != ChartPublishStatus.PUBLIC
+                and chart.author_user_id != user_id
+            )
+        ):
             raise RPException.ChartNotFound()
         
         match action_type.split("=")[1]:
