@@ -39,5 +39,5 @@ class UserSupporterLevel(IntEnum):
 
 # 最大譜面投稿数
 class UserChartPostLimit(IntEnum):
-    PRIVATE = 5
+    PRIVATE = 8
     ALL = 100
