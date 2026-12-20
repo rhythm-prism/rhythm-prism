@@ -4,7 +4,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, AsyncSession
 from db.models import Base
 from typing import AsyncGenerator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 
 
 
@@ -21,7 +21,7 @@ engine = create_async_engine(
 sync_engine = create_engine(
     f"postgresql://{USER}:{PASS}@postgres:5432/{DBNAME}",
     #f"postgresql://{USER}:{PASS}@localhost:5002/{DBNAME}",
-    pool_size = 3
+    pool_size = 8
 )
 
 SessionMakerSync = sessionmaker(sync_engine, autocommit=False, autoflush=False, expire_on_commit=False)
@@ -37,6 +37,7 @@ async def create_session() -> AsyncGenerator[AsyncSession, None]:
     try:
         yield session
     finally:
+        await session.rollback()
         await session.close()
 
 @asynccontextmanager
@@ -45,4 +46,5 @@ async def create_session_context() -> AsyncGenerator[AsyncSession, None]:
     try:
         yield session
     finally:
+        await session.rollback()
         await session.close()

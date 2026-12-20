@@ -129,11 +129,32 @@ services:
       retries: 5
       start_period: 10s
 
-  celery-worker:
+  celery-default:
     build: ./rp-backend
     env_file:
       - .env.dev.test
-    command: uv run celery -A celery_app worker --loglevel=info --concurrency=6 --max-tasks-per-child=100 --soft-time-limit=95
+    command: uv run celery -A celery_app worker --loglevel=warning --concurrency=2 --max-tasks-per-child=110 --soft-time-limit=90 --time-limit=100
+    restart: always
+
+  celery-jacket:
+    build: ./rp-backend
+    env_file:
+      - .env.dev.test
+    command: uv run celery -A celery_app worker --loglevel=warning --concurrency=2 --max-tasks-per-child=110 --soft-time-limit=90 --time-limit=100 -Q jacket -n jacket@%h
+    restart: always
+
+  celery-bgm:
+    build: ./rp-backend
+    env_file:
+      - .env.dev.test
+    command: uv run celery -A celery_app worker --loglevel=warning --concurrency=2 --max-tasks-per-child=110 --soft-time-limit=90 --time-limit=100 -Q bgm -n bgm@%h
+    restart: always
+
+  celery-chart:
+    build: ./rp-backend
+    env_file:
+      - .env.dev.test
+    command: uv run celery -A celery_app worker --loglevel=warning --concurrency=2 --max-tasks-per-child=110 --soft-time-limit=90 --time-limit=100 -Q chart -n chart@%h
     restart: always
 
   nginx:
