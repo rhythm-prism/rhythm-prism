@@ -101,3 +101,15 @@ class ChartConversionStatus:
     BGM_COMPLETE      = 1 << 1                                              # 0b010 = 2
     JACKET_COMPLETE   = 1 << 2                                              # 0b100 = 4
     COMPLETE = CHART_COMPLETE | BGM_COMPLETE | JACKET_COMPLETE     # 0b111 = 7
+
+# リプレイ
+GRADE_DISP = {
+    "allPerfect": "AP",
+    "fullCombo": "FC",
+    "pass": "PASS",
+    "fail": "FAIL"
+}
+MAX_REPLAY_FILE_SIZE = 1024 * 1024 * 20                             # 20MB
+MAX_REPLAY_COMPRESSED_FILE_SIZE = 1024 * 512                        # 512KB
+MAX_REPLAY_CONFIGURATION_FILE_SIZE = 1024 * 128                     # 128KB
+MAX_REPLAY_CONFIGURATION_COMPRESSED_FILE_SIZE = 1024                # 1KB

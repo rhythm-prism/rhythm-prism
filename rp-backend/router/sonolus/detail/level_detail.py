@@ -3,13 +3,14 @@ from router.sonolus.index import sonolus
 
 from sonolus_models import (
     ServerItemDetails,
-    ServerSubmitItemActionResponse
+    ServerSubmitItemActionResponse,
+    ServerItemLeaderboard
 )
 
 from db.session import create_session_context
 from db.models import (
     Chart as ChartDB,
-    ChartLike as ChartLikeDB
+    ChartLike as ChartLikeDB,
 )
 from utils.sonolus.level import to_level_item, get_level_stmt_base
 from utils.idutils import decode_sonolus_session_id
@@ -53,7 +54,13 @@ async def level_detail(ctx, name: str):
         description = level_item.description,
         actions = actions,
         hasCommunity = True,
-        leaderboards = [],
+        leaderboards = [
+            ServerItemLeaderboard(
+                name="score",
+                title="スコア順",
+                description=None
+            )
+        ],
         sections = []
     )
 

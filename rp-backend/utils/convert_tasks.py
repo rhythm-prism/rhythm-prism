@@ -3,6 +3,7 @@ import asyncio
 import hashlib
 from compression import zstd
 from utils import converter
+from sqlalchemy.orm import joinedload
 
 from const.env import (
     S3_HOST,
@@ -19,19 +20,36 @@ from db.models import (
 )
 from db.session import SessionMakerSync
 from assets import sonolus_item_resource
+from utils.redis import redis_client_sync
 from const.version import SonolusItemVersion
 from const.chart import ChartConversionStatus
+from const.redis import (
+    LOCK_CONVERT_JACKET_KEY,
+    LOCK_CONVERT_JACKET_TIMEOUT,
+    LOCK_CONVERT_BGM_KEY,
+    LOCK_CONVERT_BGM_TIMEOUT,
+    LOCK_CONVERT_CHART_KEY,
+    LOCK_CONVERT_CHART_TIMEOUT
+)
 
 
 
-@celery_app.task(bind=True)
+@celery_app.task(bind=True, queue="jacket", max_retries=None)
 def upload_jacket(self, chart_id: str, jacket: bytes):
     
-    session = None
-    delete_list = []
-    upload_list = []
+    # 同じ譜面に対して変換タスクが同時に投げられた場合、1つずつ処理する
+    lock = redis_client_sync.lock(
+        LOCK_CONVERT_JACKET_KEY.format(chart_id),
+        timeout=LOCK_CONVERT_JACKET_TIMEOUT
+    )
+    
+    if not lock.acquire(blocking=False):
+        raise self.retry(countdown=3)
     
     try:
+        delete_list = []
+        upload_list = []
+
         # 変換
         converted_jacket, background = converter.convert_jacket(jacket)
         
@@ -48,93 +66,106 @@ def upload_jacket(self, chart_id: str, jacket: bytes):
         converted_jacket_url = "/".join([S3_HOST, converted_jacket_key])
         background_url =       "/".join([S3_HOST, background_key])
         
-        session = SessionMakerSync()
-        
-        chart = session.get(ChartDB, chart_id)
-        
-        is_same_jacket = chart.jacket_hash == converted_jacket_hash
-        is_same_background = False
-        
-        # 既にジャケットと背景が存在し、更新を行う場合は更新前のデータを削除対象にする
-        if (
-            chart.jacket_hash and
-            not is_same_jacket
-        ):
-            delete_list.append(
-                "/".join([chart_id, chart.jacket_hash])
-            )
-        
-        if chart.background_item_id is not None:
+        with SessionMakerSync() as session:
             
-            old_background_item = session.get(BackgroundItemDB, chart.background_item_id)
-            is_same_background = old_background_item.image_hash == background_hash
+            chart = session.get(ChartDB, chart_id)
+            
+            is_same_jacket = chart.jacket_hash == converted_jacket_hash
+            is_same_background = chart.background_item.image_hash == background_hash if chart.background_item else False
+            
+            # ファイルの変更がない場合、変換完了とし、何も行わない
+            if is_same_jacket and is_same_background:
+                session.refresh(chart, with_for_update=True)
+                chart.original_jacket_hash = original_jacket_hash
+                chart.conversion_status |= ChartConversionStatus.JACKET_COMPLETE
+                session.commit()
+                return
+            
+            # 変換したファイルをアップロード対象にする
+            if not is_same_jacket:
+                upload_list.append(UploadData(converted_jacket_key, converted_jacket.getvalue()))
+                
+                if chart.jacket_hash:
+                    delete_list.append("/".join([chart_id, chart.jacket_hash]))
             
             if not is_same_background:
-                delete_list.append(
-                    "/".join([chart_id, old_background_item.image_hash])
-                )
-                session.delete(old_background_item)
-                session.flush()
-            
-        # 背景
-        if not is_same_background:
-            background_item_id = "-".join([SERVICE_PREFIX, generate_background_id()])
-            background_item = BackgroundItemDB(
-                id = background_item_id,
-                version = SonolusItemVersion.BACKGROUND_ITEM,
-                title = chart.title,
-                subtitle = chart.composer,
-                author = "RhythmPrism",
-                thumbnail_url = converted_jacket_url,
-                thumbnail_hash = converted_jacket_hash,
-                data_url = sonolus_item_resource.BACKGROUND_DATA_URL,
-                data_hash = sonolus_item_resource.BACKGROUND_DATA_HASH,
-                image_url = background_url,
-                image_hash = background_hash,
-                configuration_url = sonolus_item_resource.BACKGROUND_CONFIG_URL,
-                configuration_hash = sonolus_item_resource.BACKGROUND_CONFIG_HASH
-            )
-            chart.background_item_id = background_item_id
-            session.add(background_item)
-        
-        # Chartレコードを更新
-        chart.original_jacket_hash = original_jacket_hash
-        chart.jacket_hash = converted_jacket_hash
-        chart.jacket_url = converted_jacket_url
-        chart.conversion_status |= ChartConversionStatus.JACKET_COMPLETE
-        
-        # ファイルをアップロード
-        if not is_same_jacket:
-            upload_list.append(UploadData(converted_jacket_key, converted_jacket.getvalue()))
-        if not is_same_background:
-            upload_list.append(UploadData(background_key, background.getvalue()))
-            
-        asyncio.run(upload_s3(upload_list))
+                upload_list.append(UploadData(background_key, background.getvalue()))
+                
+                if chart.background_item:
+                    delete_list.append("/".join([chart_id, chart.background_item.image_hash]))
 
-        session.commit()
-        session.close()
-        session = None
+            # ファイルをアップロードする
+            asyncio.run(upload_s3(upload_list))
+            
+            # レコードの更新前に、最新の情報に更新しレコードにロックをかける
+            session.refresh(chart, with_for_update=True)
+            
+            # 背景がないときには、新しくレコードを作る
+            if not chart.background_item:
+                background_item_id = "-".join([SERVICE_PREFIX, generate_background_id()])
+                background_item = BackgroundItemDB(
+                    id = background_item_id,
+                    version = SonolusItemVersion.BACKGROUND_ITEM,
+                    title = chart.title,
+                    subtitle = chart.composer,
+                    author = "RhythmPrism",
+                    thumbnail_url = converted_jacket_url,
+                    thumbnail_hash = converted_jacket_hash,
+                    data_url = sonolus_item_resource.BACKGROUND_DATA_URL,
+                    data_hash = sonolus_item_resource.BACKGROUND_DATA_HASH,
+                    image_url = background_url,
+                    image_hash = background_hash,
+                    configuration_url = sonolus_item_resource.BACKGROUND_CONFIG_URL,
+                    configuration_hash = sonolus_item_resource.BACKGROUND_CONFIG_HASH
+                )
+                session.add(background_item)
+                
+                chart.background_item_id = background_item_id
+            
+            else:
+                session.refresh(chart.background_item, with_for_update=True)
+                
+                if not is_same_background:
+                    chart.background_item.version = SonolusItemVersion.BACKGROUND_ITEM
+                    chart.background_item.image_url = background_url
+                    chart.background_item.image_hash = background_hash
+                
+                if not is_same_jacket:
+                    chart.background_item.thumbnail_url = converted_jacket_url
+                    chart.background_item.thumbnail_hash = converted_jacket_hash
+            
+            if not is_same_jacket:
+                chart.jacket_hash = converted_jacket_hash
+                chart.jacket_url = converted_jacket_url
+            
+            chart.original_jacket_hash = original_jacket_hash
+            chart.conversion_status |= ChartConversionStatus.JACKET_COMPLETE
         
+            session.commit()
+            
         if len(delete_list) != 0:
             asyncio.run(delete_s3(delete_list))
-        
-    except Exception as ex:
-        if session is not None:
-            session.rollback()
-            
+    
     finally:
-        if session is not None:
-            session.close()
+        lock.release()
             
 
-@celery_app.task(bind=True)
+@celery_app.task(bind=True, queue="bgm", max_retries=None)
 def upload_bgm(self, chart_id: str, bgm: bytes, start_time: float = 15.0):
     
-    session = None
-    delete_list = []
-    upload_list = []
+    # 同じ譜面に対して変換タスクが同時に投げられた場合、1つずつ処理する
+    lock = redis_client_sync.lock(
+        LOCK_CONVERT_BGM_KEY.format(chart_id),
+        timeout=LOCK_CONVERT_BGM_TIMEOUT
+    )
+    
+    if not lock.acquire(blocking=False):
+        raise self.retry(countdown=3)
     
     try:
+        delete_list = []
+        upload_list = []
+        
         # 変換
         converted_bgm, preview = converter.convert_bgm(bgm, start_time)
 
@@ -150,72 +181,73 @@ def upload_bgm(self, chart_id: str, bgm: bytes, start_time: float = 15.0):
         # 各ファイルのURL
         converted_bgm_url = "/".join([S3_HOST, converted_bgm_key])
         preview_url =       "/".join([S3_HOST, preview_key])
+        
+        with SessionMakerSync() as session:
+            
+            chart = session.get(ChartDB, chart_id)
+        
+            is_same_bgm = chart.bgm_hash == converted_bgm_hash
+            is_same_preview = chart.preview_hash == preview_hash
+            
+            if is_same_bgm and is_same_preview:
+                session.refresh(chart, with_for_update=True)
+                chart.original_bgm_hash = original_bgm_hash
+                chart.conversion_status |= ChartConversionStatus.BGM_COMPLETE
+                session.commit()
+                return
 
-        session = SessionMakerSync()
-        
-        chart = session.get(ChartDB, chart_id)
-        
-        is_same_bgm = chart.bgm_hash == converted_bgm_hash
-        is_same_preview = chart.preview_hash == preview_hash
-        
-        # 既にbgm, previewが存在し、更新を行う場合は更新前のファイルと一致するか確認し、
-        # 一致する場合は更新しない
-        if (
-            chart.bgm_hash and
-            not is_same_bgm
-        ):
-            delete_list.append(
-                "/".join([chart_id, chart.bgm_hash])
-            )
-        
-        if (
-            chart.preview_hash and
-            not is_same_preview
-        ):
-            delete_list.append(
-                "/".join([chart_id, chart.preview_hash])
-            )
-
-        # Chartレコードを更新
-        chart.original_bgm_hash = original_bgm_hash
-        chart.bgm_url = converted_bgm_url
-        chart.bgm_hash = converted_bgm_hash
-        chart.preview_url = preview_url
-        chart.preview_hash = preview_hash
-        chart.conversion_status |= ChartConversionStatus.BGM_COMPLETE
-        
-        # ファイルをアップロード
-        if not is_same_bgm:
-            upload_list.append(UploadData(converted_bgm_key, converted_bgm.getvalue()))
-        if not is_same_preview:
-            upload_list.append(UploadData(preview_key, preview.getvalue()))
-        
-        asyncio.run(upload_s3(upload_list))
-        
-        session.commit()
-        session.close()
-        session = None
-        
-        if len(delete_list) != 0:
-            asyncio.run(delete_s3(delete_list))
-        
-    except Exception as ex:
-        if session is not None:
-            session.rollback()
-        
+            if not is_same_bgm:
+                upload_list.append(UploadData(converted_bgm_key, converted_bgm.getvalue()))
+                
+                if chart.bgm_hash:
+                    delete_list.append("/".join([chart_id, chart.bgm_hash]))
+                
+            if not is_same_preview:
+                upload_list.append(UploadData(preview_key, preview.getvalue()))
+                
+                if chart.preview_hash:
+                    delete_list.append("/".join([chart_id, chart.preview_hash]))
+                    
+            asyncio.run(upload_s3(upload_list))
+            
+            session.refresh(chart, with_for_update=True)
+            
+            if not is_same_bgm:
+                chart.bgm_url = converted_bgm_url
+                chart.bgm_hash = converted_bgm_hash
+                
+            if not is_same_preview:
+                chart.preview_url = preview_url
+                chart.preview_hash = preview_hash
+                
+            chart.original_bgm_hash = original_bgm_hash
+            chart.conversion_status |= ChartConversionStatus.BGM_COMPLETE
+            
+            session.commit()
+            
+            if len(delete_list) != 0:
+                asyncio.run(delete_s3(delete_list))
+    
     finally:
-        if session is not None:
-            session.close()
+        lock.release()
             
 
-@celery_app.task(bind=True)
+@celery_app.task(bind=True, queue="chart", max_retries=None)
 def upload_chart(self, chart_id: str, original_chart: bytes):
     
-    session = None
-    delete_list = []
-    upload_list = []
+    # 同じ譜面に対して変換タスクが同時に投げられた場合、1つずつ処理する
+    lock = redis_client_sync.lock(
+        LOCK_CONVERT_CHART_KEY.format(chart_id),
+        timeout=LOCK_CONVERT_CHART_TIMEOUT
+    )
+    
+    if not lock.acquire(blocking=False):
+        raise self.retry(countdown=3)
     
     try:
+        delete_list = []
+        upload_list = []
+        
         # 変換
         chart_format, level_data = asyncio.run(converter.convert_chart(original_chart))
 
@@ -233,63 +265,56 @@ def upload_chart(self, chart_id: str, original_chart: bytes):
         # 各ファイルのURL
         original_chart_url = "/".join([S3_HOST, original_chart_key])
         level_data_url =     "/".join([S3_HOST, level_data_key])
-
-        session = SessionMakerSync()
         
-        chart = session.get(ChartDB, chart_id)
-        
-        is_same_leveldata = chart.leveldata_hash == level_data_hash
-        is_same_original_chart = chart.original_chart_hash == original_chart_hash
-        
-        # 既にchartが存在し、更新を行う場合は更新前のファイルと一致するか確認し、
-        # 一致する場合は更新しない
-        if (
-            chart.leveldata_hash and
-            not is_same_leveldata
-        ):
-            delete_list.append(
-                "/".join([chart_id, chart.leveldata_hash])
-            )
+        with SessionMakerSync() as session:
             
-        if (
-            chart.original_chart_hash and
-            not is_same_original_chart
-        ):
-            delete_list.append(
-                "/".join([chart_id, chart.original_chart_hash])
-            )
-
-        # Chartレコードを更新
-        chart.original_chart_url = original_chart_url
-        chart.original_chart_hash = original_chart_hash
-        chart.leveldata_url = level_data_url
-        chart.leveldata_hash = level_data_hash
-        chart.chart_format = chart_format
-        chart.version = SonolusItemVersion.LEVEL_ITEM
-        chart.conversion_status |= ChartConversionStatus.CHART_COMPLETE
-        
-        # ファイルをアップロード
-        if not is_same_leveldata:
-            upload_list.append(UploadData(level_data_key, level_data.getvalue()))
-        if not is_same_original_chart:
-            upload_list.append(UploadData(original_chart_key, compressed_original_chart))
-        
-        asyncio.run(upload_s3(upload_list))
-        
-        session.commit()
-        session.close()
-        session = None
-        
-        if len(delete_list) != 0:
-            asyncio.run(delete_s3(delete_list))
-        
-    except Exception as ex:
-        if session is not None:
-            session.rollback()
+            chart = session.get(ChartDB, chart_id)
             
+            is_same_leveldata = chart.leveldata_hash == level_data_hash
+            is_same_original_chart = chart.original_chart_hash == original_chart_hash
+            
+            if is_same_leveldata and is_same_original_chart:
+                session.refresh(chart, with_for_update=True)
+                chart.original_chart_hash = original_chart_hash
+                chart.conversion_status |= ChartConversionStatus.CHART_COMPLETE
+                session.commit()
+                return
+            
+            if not is_same_leveldata:
+                upload_list.append(UploadData(level_data_key, level_data.getvalue()))
+                
+                if chart.leveldata_hash:
+                    delete_list.append("/".join([chart_id, chart.leveldata_hash]))
+                
+            if not is_same_original_chart:
+                upload_list.append(UploadData(original_chart_key, compressed_original_chart))
+                
+                if chart.original_chart_hash:
+                    delete_list.append("/".join([chart_id, chart.original_chart_hash]))
+                    
+            asyncio.run(upload_s3(upload_list))
+            
+            session.refresh(chart, with_for_update=True)
+            
+            if not is_same_original_chart:
+                chart.chart_format = chart_format
+                chart.original_chart_url = original_chart_url
+                chart.original_chart_hash = original_chart_hash
+                
+            if not is_same_leveldata:
+                chart.leveldata_url = level_data_url
+                chart.leveldata_hash = level_data_hash
+                
+            chart.version = SonolusItemVersion.LEVEL_ITEM
+            chart.conversion_status |= ChartConversionStatus.CHART_COMPLETE
+            
+            session.commit()
+            
+            if len(delete_list) != 0:
+                asyncio.run(delete_s3(delete_list))
+        
     finally:
-        if session is not None:
-            session.close()
+        lock.release()
 
 
 @celery_app.task(bind=True)

@@ -1,4 +1,4 @@
-from router.sonolus import authenticate, server_info
+from router.sonolus import authenticate, server_info, result, leaderboards
 
 from router.sonolus.community import (
     community_info,
@@ -13,7 +13,7 @@ from router.sonolus.info import (
     effect_info,
     engine_info,
     particle_info,
-    background_info,
+    background_info
 )
 
 from router.sonolus.detail import (
@@ -24,7 +24,8 @@ from router.sonolus.detail import (
     engine_detail,
     particle_detail,
     background_detail,
-    post_detail
+    post_detail,
+    replay_detail
 )
 
 from router.sonolus.list import (
