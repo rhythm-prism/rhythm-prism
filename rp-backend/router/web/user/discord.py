@@ -12,6 +12,7 @@ from const.env import (
     DISCORD_GUILD_ID,
     DISCORD_ADMINISTRATOR_ROLE_ID,
     DISCORD_MODERATOR_ROLE_ID,
+    DISCORD_MEMBER_ROLE_ID,
     HOST_URL
 )
 from const.user import UserPermission
@@ -77,6 +78,9 @@ async def discord_callback(
                 "Authorization": f"{token_data['token_type']} {token_data['access_token']}"
             }
         )
+        if user_response.status_code == 404:
+            return RedirectResponse("/?error=discord_member_role_required")
+        user_response.raise_for_status()
         user_data = user_response.json()
 
     discord_user_id = user_data["user"]["id"]
@@ -88,6 +92,18 @@ async def discord_callback(
               .where(UserDB.discord_id == discord_user_id)
               
     user = (await session.execute(stmt)).scalar()
+
+    # BANされているとき
+    if user is not None and user.permission < UserPermission.NORMAL:
+        raise RPException.UserBanned()
+
+    # モデレーター・管理者以外はメンバーロールを必須とする
+    is_staff = (
+        DISCORD_ADMINISTRATOR_ROLE_ID in discord_roles or
+        DISCORD_MODERATOR_ROLE_ID in discord_roles
+    )
+    if DISCORD_MEMBER_ROLE_ID not in discord_roles and not is_staff:
+        return RedirectResponse("/?error=discord_member_role_required")
            
     # ユーザーが存在しない時は、新規ユーザーを作成する。
     if user is None:
@@ -112,10 +128,6 @@ async def discord_callback(
         session.add(user)
         await session.commit()
 
-    # BANされているとき
-    elif user.permission < UserPermission.NORMAL:
-        raise RPException.UserBanned()
-    
     # レスポンスにアクセストークンとリフレッシュトークンをセット
     set_access_token(response, user.id)
     set_refresh_token(response, user.id)

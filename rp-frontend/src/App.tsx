@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import {
   Navigate,
@@ -55,6 +55,13 @@ const LATEST_PARAMS: ChartSearchParams = {
   genreIds: [],
   limit: 20,
 };
+
+const DISCORD_MEMBER_ROLE_ERROR = "discord_member_role_required";
+const DISCORD_MEMBER_ROLE_ERROR_MESSAGE = [
+  "紐付けられたDiscordアカウントにメンバーロールが付与されていません。",
+  "Rhythm Prism公式Discordサーバーのサーバールールチャンネルをよく読み、",
+  "メンバーロールを取得してください。",
+].join("\n");
 
 export default function App() {
   return (
@@ -270,9 +277,34 @@ function EditAnnouncementPage({
 
 function AppShell() {
   const { user } = useAuth();
+  const location = useLocation();
   const navigate = useNavigate();
 
   const [loginOpen, setLoginOpen] = useState(false);
+  const handledDiscordRoleError = useRef(false);
+
+  useEffect(() => {
+    const searchParams = new URLSearchParams(location.search);
+    if (
+      searchParams.get("error") !== DISCORD_MEMBER_ROLE_ERROR ||
+      handledDiscordRoleError.current
+    ) {
+      return;
+    }
+
+    handledDiscordRoleError.current = true;
+    window.alert(DISCORD_MEMBER_ROLE_ERROR_MESSAGE);
+    searchParams.delete("error");
+
+    navigate(
+      {
+        pathname: location.pathname,
+        search: searchParams.toString() ? `?${searchParams.toString()}` : "",
+        hash: location.hash,
+      },
+      { replace: true },
+    );
+  }, [location.hash, location.pathname, location.search, navigate]);
 
   const requireUser = (path: string) => {
     if (!user) {
